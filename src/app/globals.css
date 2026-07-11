@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+/* Tokens de design — reaproveitados de design-reference.jsx (CLAUDE.md) */
+:root {
+  --color-bg: #F1F4F2;
+  --color-surface: #FFFFFF;
+  --color-ink: #0F2E29;
+  --color-ink-soft: #5B6F6A;
+  --color-gold: #D6A73B;
+  --color-income: #2F8F5B;
+  --color-expense: #C4483B;
+  --color-border: #E1E7E3;
+}
+
+@theme inline {
+  --color-bg: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-ink: var(--color-ink);
+  --color-ink-soft: var(--color-ink-soft);
+  --color-gold: var(--color-gold);
+  --color-income: var(--color-income);
+  --color-expense: var(--color-expense);
+  --color-border: var(--color-border);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-space-grotesk);
+  --font-mono: var(--font-ibm-plex-mono);
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
