@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { parseBRLAmount } from "@/lib/format";
 import type { EntryType } from "@/lib/types";
 import { CATEGORIES, suggestCategoryFromRules } from "@/lib/category-rules";
 
@@ -16,9 +17,7 @@ export async function suggestCategory(description: string): Promise<string> {
   if (!trimmed) return "";
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return suggestCategoryFromRules(trimmed);
-  }
+  if (!apiKey) return suggestCategoryFromRules(trimmed);
 
   try {
     const anthropic = new Anthropic({ apiKey });
@@ -28,7 +27,7 @@ export async function suggestCategory(description: string): Promise<string> {
       messages: [
         {
           role: "user",
-          content: `Classifique a descrição de um lançamento financeiro de um MEI/autônomo brasileiro em exatamente UMA destas categorias: ${CATEGORIES.join(", ")}. Responda apenas com o nome exato da categoria, nada mais.\n\nDescrição: "${trimmed}"`,
+          content: 'Classifique a descrição de um lançamento financeiro de um MEI/autônomo brasileiro em exatamente UMA destas categorias: ' + CATEGORIES.join(", ") + '. Responda apenas com o nome exato da categoria, nada mais.\n\nDescrição: "' + trimmed + '"',
         },
       ],
     });
@@ -47,8 +46,9 @@ export async function suggestCategory(description: string): Promise<string> {
 }
 
 function parseEntryForm(formData: FormData) {
-  const type = String(formData.get("type") ?? "expense") as EntryType;
-  const amount = Number(String(formData.get("amount") ?? "0").replace(",", "."));
+  const rawType = String(formData.get("type") ?? "expense");
+  const type: EntryType = rawType === "income" ? "income" : "expense";
+  const amount = parseBRLAmount(String(formData.get("amount") ?? ""));
   const description = String(formData.get("description") ?? "").trim() || null;
   const category = String(formData.get("category") ?? "").trim() || null;
   const date = String(formData.get("date") ?? "");
@@ -66,8 +66,8 @@ export async function createEntry(formData: FormData) {
 
   const entry = parseEntryForm(formData);
 
-  if (!entry.amount || entry.amount <= 0 || !entry.date) {
-    redirect(`/lancamentos/novo?error=${encodeURIComponent("Preencha valor e data corretamente.")}`);
+  if (!Number.isFinite(entry.amount) || entry.amount <= 0 || !entry.date) {
+    redirect("/lancamentos/novo?error=" + encodeURIComponent("Preencha valor e data corretamente."));
   }
 
   const { count: existingCount } = await supabase
@@ -78,7 +78,7 @@ export async function createEntry(formData: FormData) {
   const { error } = await supabase.from("entries").insert({ ...entry, user_id: user.id });
 
   if (error) {
-    redirect(`/lancamentos/novo?error=${encodeURIComponent("Não foi possível salvar o lançamento.")}`);
+    redirect("/lancamentos/novo?error=" + encodeURIComponent("Não foi possível salvar o lançamento."));
   }
 
   if (!existingCount) {
@@ -98,18 +98,14 @@ export async function updateEntry(id: string, formData: FormData) {
 
   const entry = parseEntryForm(formData);
 
-  if (!entry.amount || entry.amount <= 0 || !entry.date) {
-    redirect(
-      `/lancamentos/${id}/editar?error=${encodeURIComponent("Preencha valor e data corretamente.")}`,
-    );
+  if (!Number.isFinite(entry.amount) || entry.amount <= 0 || !entry.date) {
+    redirect("/lancamentos/" + id + "/editar?error=" + encodeURIComponent("Preencha valor e data corretamente."));
   }
 
   const { error } = await supabase.from("entries").update(entry).eq("id", id).eq("user_id", user.id);
 
   if (error) {
-    redirect(
-      `/lancamentos/${id}/editar?error=${encodeURIComponent("Não foi possível salvar as alterações.")}`,
-    );
+    redirect("/lancamentos/" + id + "/editar?error=" + encodeURIComponent("Não foi possível salvar as alterações."));
   }
 
   revalidatePath("/lancamentos");
