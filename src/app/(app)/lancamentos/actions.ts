@@ -8,6 +8,10 @@ import { parseBRLAmount } from "@/lib/format";
 import type { EntryType } from "@/lib/types";
 import { CATEGORIES, suggestCategoryFromRules } from "@/lib/category-rules";
 
+// Sugere uma categoria a partir da descrição do lançamento. Envia só a
+// descrição para a API (nunca o histórico do usuário — regra de LGPD do
+// CLAUDE.md). Se a chave não estiver configurada ou a chamada falhar, cai
+// para as CATEGORY_RULES locais — o app não pode travar por causa disso.
 export async function suggestCategory(description: string): Promise<string> {
   const trimmed = description.trim();
   if (!trimmed) return "";
