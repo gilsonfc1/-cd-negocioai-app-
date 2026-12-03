@@ -1,10 +1,35 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 
 function errorRedirect(path: string, message: string): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
+}
+
+// Use the same host where the user requested the email link. This is
+// important for Vercel preview deployments: the callback must return to the
+// preview origin, not to the production URL stored in an environment variable.
+async function getRequestSiteUrl(): Promise<string> {
+  const requestHeaders = await headers();
+  const origin = requestHeaders.get("origin");
+  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
+
+  if (origin && host) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.host === host) return parsedOrigin.origin;
+    } catch {
+      // Fall back to the configured site URL below.
+    }
+  }
+
+  const configuredUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!configuredUrl) {
+    throw new Error("NEXT_PUBLIC_SITE_URL não está configurada.");
+  }
+  return configuredUrl.replace(/\/$/, "");
 }
 
 export async function signInWithPassword(formData: FormData) {
@@ -23,11 +48,12 @@ export async function signInWithPassword(formData: FormData) {
 
 export async function signInWithMagicLink(formData: FormData) {
   const email = String(formData.get("email") ?? "");
+  const siteUrl = await getRequestSiteUrl();
   const supabase = await createClient();
 
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback` },
+    options: { emailRedirectTo: `${siteUrl}/auth/confirm` },
   });
 
   if (error) {
@@ -45,11 +71,12 @@ export async function signUp(formData: FormData) {
     errorRedirect("/cadastro", "A senha precisa ter pelo menos 6 caracteres.");
   }
 
+  const siteUrl = await getRequestSiteUrl();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback` },
+    options: { emailRedirectTo: `${siteUrl}/auth/callback` },
   });
 
   if (error) {
@@ -71,10 +98,11 @@ export async function signUp(formData: FormData) {
 
 export async function requestPasswordReset(formData: FormData) {
   const email = String(formData.get("email") ?? "");
+  const siteUrl = await getRequestSiteUrl();
   const supabase = await createClient();
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback?next=/atualizar-senha`,
+    redirectTo: `${siteUrl}/auth/callback?next=/atualizar-senha`,
   });
 
   if (error) {
