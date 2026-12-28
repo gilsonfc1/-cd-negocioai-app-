@@ -3,12 +3,25 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
+function siteUrl() {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+
+  const netlifyUrl = process.env.URL?.trim();
+  if (netlifyUrl) return netlifyUrl.replace(/\/+$/, "");
+
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) return `https://${vercelUrl.replace(/\/+$/, "")}`;
+
+  return "http://localhost:3000";
+}
+
 function errorRedirect(path: string, message: string): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
 }
 
 export async function signInWithPassword(formData: FormData) {
-  const email = String(formData.get("email") ?? "");
+  const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
   const supabase = await createClient();
@@ -22,12 +35,12 @@ export async function signInWithPassword(formData: FormData) {
 }
 
 export async function signInWithMagicLink(formData: FormData) {
-  const email = String(formData.get("email") ?? "");
+  const email = String(formData.get("email") ?? "").trim();
   const supabase = await createClient();
 
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback` },
+    options: { emailRedirectTo: `${siteUrl()}/auth/callback` },
   });
 
   if (error) {
@@ -38,7 +51,7 @@ export async function signInWithMagicLink(formData: FormData) {
 }
 
 export async function signUp(formData: FormData) {
-  const email = String(formData.get("email") ?? "");
+  const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
   if (password.length < 6) {
@@ -49,16 +62,13 @@ export async function signUp(formData: FormData) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback` },
+    options: { emailRedirectTo: `${siteUrl()}/auth/callback` },
   });
 
   if (error) {
     errorRedirect("/cadastro", "Não foi possível criar sua conta. Tente novamente.");
   }
 
-  // Só existe sessão aqui se a confirmação de e-mail estiver desativada no
-  // projeto Supabase. Com confirmação obrigatória, o evento não é
-  // registrado agora (best-effort, não é bloqueante para o cadastro).
   if (data.session && data.user) {
     await supabase.from("events").insert({ user_id: data.user.id, event_name: "signup_completed" });
     redirect("/dashboard");
@@ -70,11 +80,11 @@ export async function signUp(formData: FormData) {
 }
 
 export async function requestPasswordReset(formData: FormData) {
-  const email = String(formData.get("email") ?? "");
+  const email = String(formData.get("email") ?? "").trim();
   const supabase = await createClient();
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback?next=/atualizar-senha`,
+    redirectTo: `${siteUrl()}/auth/callback?next=/atualizar-senha`,
   });
 
   if (error) {
