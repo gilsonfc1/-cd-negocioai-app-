@@ -6,9 +6,13 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { EntryType } from "@/lib/types";
 import { CATEGORIES, suggestCategoryFromRules } from "@/lib/category-rules";
+import { isUuid, parseBRLAmount } from "@/lib/money.mjs";
 
 // A IA é opcional: falhas, limites 429 e indisponibilidade sempre usam as regras locais.
 export async function suggestCategory(description: string): Promise<string> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return "";
   const trimmed = description.trim().slice(0, 180);
   if (!trimmed) return "";
 
@@ -41,12 +45,6 @@ export async function suggestCategory(description: string): Promise<string> {
   }
 }
 
-function parseAmount(value: FormDataEntryValue | null) {
-  let raw = String(value ?? "").trim().replace(/R\$|\s/gi, "");
-  if (raw.includes(",")) raw = raw.replace(/\./g, "").replace(",", ".");
-  return Number(raw);
-}
-
 function isValidDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -54,8 +52,9 @@ function isValidDate(value: string) {
 }
 
 function parseEntryForm(formData: FormData) {
-  const type = String(formData.get("type") ?? "expense") as EntryType;
-  const amount = parseAmount(formData.get("amount"));
+  const rawType = String(formData.get("type") ?? "");
+  const type = (rawType === "income" || rawType === "expense" ? rawType : "") as EntryType | "";
+  const amount = parseBRLAmount(String(formData.get("amount") ?? ""));
   const description = String(formData.get("description") ?? "").trim() || null;
   const category = String(formData.get("category") ?? "").trim() || null;
   const date = String(formData.get("date") ?? "");
@@ -64,8 +63,8 @@ function parseEntryForm(formData: FormData) {
   return {
     type,
     amount,
-    description: description?.slice(0, 180) ?? null,
-    category: category?.slice(0, 80) ?? null,
+    description,
+    category,
     date,
     client_id: type === "income" ? clientId : null,
   };
@@ -74,11 +73,27 @@ function parseEntryForm(formData: FormData) {
 function validEntry(entry: ReturnType<typeof parseEntryForm>) {
   return (
     (entry.type === "income" || entry.type === "expense") &&
-    Number.isFinite(entry.amount) &&
-    entry.amount > 0 &&
-    entry.amount <= 9_999_999_999.99 &&
-    isValidDate(entry.date)
+    entry.amount !== null &&
+    isValidDate(entry.date) &&
+    (entry.description === null || entry.description.length <= 180) &&
+    (entry.category === null || entry.category.length <= 80) &&
+    (entry.client_id === null || isUuid(entry.client_id))
   );
+}
+
+async function clientBelongsToUser(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  clientId: string | null,
+) {
+  if (clientId === null) return true;
+  const { data, error } = await supabase
+    .from("clients")
+    .select("id")
+    .eq("id", clientId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return !error && data !== null;
 }
 
 export async function createEntry(formData: FormData) {
@@ -89,14 +104,15 @@ export async function createEntry(formData: FormData) {
   if (!user) redirect("/login");
 
   const entry = parseEntryForm(formData);
-  if (!validEntry(entry)) {
+  if (!validEntry(entry) || !(await clientBelongsToUser(supabase, user.id, entry.client_id))) {
     redirect(`/lancamentos/novo?error=${encodeURIComponent("Confira o tipo, o valor e a data. Use valores como 125,50.")}`);
   }
 
-  const { count: existingCount } = await supabase
+  const { count: existingCount, error: countError } = await supabase
     .from("entries")
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id);
+  if (countError) console.error("entries_count_failed", countError.code);
 
   const { error } = await supabase.from("entries").insert({ ...entry, user_id: user.id });
   if (error) {
@@ -104,7 +120,8 @@ export async function createEntry(formData: FormData) {
   }
 
   if (existingCount === 0) {
-    await supabase.from("events").insert({ user_id: user.id, event_name: "first_entry_completed" });
+    const { error: eventError } = await supabase.from("events").insert({ user_id: user.id, event_name: "first_entry_completed" });
+    if (eventError) console.error("first_entry_event_failed", eventError.code);
   }
 
   revalidatePath("/dashboard");
@@ -120,17 +137,18 @@ export async function updateEntry(id: string, formData: FormData) {
   if (!user) redirect("/login");
 
   const entry = parseEntryForm(formData);
-  if (!validEntry(entry)) {
+  if (!isUuid(id) || !validEntry(entry) || !(await clientBelongsToUser(supabase, user.id, entry.client_id))) {
     redirect(`/lancamentos/${id}/editar?error=${encodeURIComponent("Confira o tipo, o valor e a data. Use valores como 125,50.")}`);
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("entries")
     .update(entry)
     .eq("id", id)
-    .eq("user_id", user.id);
+    .eq("user_id", user.id)
+    .select("id");
 
-  if (error) {
+  if (error || !data || data.length !== 1) {
     redirect(`/lancamentos/${id}/editar?error=${encodeURIComponent("Não foi possível salvar. Confira os dados e o cliente selecionado.")}`);
   }
 
@@ -147,7 +165,16 @@ export async function deleteEntry(formData: FormData) {
   if (!user) redirect("/login");
 
   const id = String(formData.get("id") ?? "");
-  await supabase.from("entries").delete().eq("id", id).eq("user_id", user.id);
+  if (!isUuid(id)) redirect("/lancamentos");
+  const { data, error } = await supabase
+    .from("entries")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id");
+  if (error || !data || data.length !== 1) {
+    redirect(`/lancamentos?error=${encodeURIComponent("Não foi possível excluir o lançamento.")}`);
+  }
 
   revalidatePath("/dashboard");
   revalidatePath("/lancamentos");

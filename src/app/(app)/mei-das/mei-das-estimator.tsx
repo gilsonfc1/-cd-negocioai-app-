@@ -4,7 +4,6 @@ import { useState } from "react";
 import { formatBRL } from "@/lib/format";
 
 const DEFAULT_TETO_MEI = 81000;
-const DEFAULT_ALIQUOTA_DAS = 6;
 
 export function MeiDasEstimator({
   yearIncome,
@@ -14,10 +13,10 @@ export function MeiDasEstimator({
   monthIncome: number;
 }) {
   const [tetoMei, setTetoMei] = useState(DEFAULT_TETO_MEI);
-  const [aliquota, setAliquota] = useState(DEFAULT_ALIQUOTA_DAS);
+  const [dasFixo, setDasFixo] = useState(0);
 
   const percentualTeto = tetoMei > 0 ? Math.min((yearIncome / tetoMei) * 100, 999) : 0;
-  const dasEstimado = (aliquota / 100) * monthIncome;
+  const percentualReceita = monthIncome > 0 && dasFixo > 0 ? (dasFixo / monthIncome) * 100 : null;
 
   return (
     <div className="mt-4">
@@ -57,24 +56,34 @@ export function MeiDasEstimator({
       </div>
 
       <div className="mt-4 rounded-[16px] border border-border bg-surface p-4">
-        <div className="text-[13px] font-medium text-ink-soft">DAS estimado do mês atual</div>
+        <div className="text-[13px] font-medium text-ink-soft">Reserva para o DAS fixo mensal</div>
         <div className="mt-1 font-mono text-2xl font-semibold text-ink">
-          R$ {formatBRL(dasEstimado)}
+          R$ {formatBRL(dasFixo)}
         </div>
+        <p className="mt-2 text-[12px] leading-snug text-ink-soft">
+          O DAS do MEI é um valor fixo mensal conforme a atividade; não é uma percentagem da
+          receita. Informe o valor da sua guia oficial para planear a reserva. Isto não calcula
+          imposto nem substitui o Portal do Empreendedor/Receita Federal.
+        </p>
 
         <label className="mt-4 block text-[13px] font-medium text-ink-soft">
-          Alíquota estimada % (editável — confira a alíquota da sua atividade)
+          Valor fixo da guia DAS (R$, editável)
           <input
             type="number"
-            step="0.1"
-            value={aliquota}
-            onChange={(e) => setAliquota(Number(e.target.value) || 0)}
+            min="0"
+            step="0.01"
+            value={dasFixo || ""}
+            placeholder="Ex: 89.90"
+            onChange={(e) => setDasFixo(Math.max(0, Number(e.target.value) || 0))}
             className="mt-1 h-[42px] w-full rounded-[10px] border border-border bg-bg px-3 font-mono text-sm text-ink outline-none focus:border-ink-soft"
           />
         </label>
 
         <div className="mt-2 text-[12px] text-ink-soft">
-          Baseado na receita do mês atual: R$ {formatBRL(monthIncome)}
+          Receita do mês atual: R$ {formatBRL(monthIncome)}
+          {percentualReceita !== null
+            ? ` · a reserva equivale a ${percentualReceita.toFixed(1)}% dessa receita (só referência)`
+            : ""}
         </div>
       </div>
     </div>
