@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signUp } from "../actions";
 import { AuthMessage } from "@/components/auth-message";
+import { AuthSubmitButton } from "@/components/auth-submit-button";
 
 export default async function CadastroPage({
   searchParams,
@@ -22,6 +23,8 @@ export default async function CadastroPage({
           type="email"
           name="email"
           placeholder="E-mail"
+          autoComplete="email"
+          inputMode="email"
           required
           className="h-[42px] rounded-[10px] border border-border bg-bg px-3 text-sm text-ink outline-none focus:border-ink-soft"
         />
@@ -29,16 +32,12 @@ export default async function CadastroPage({
           type="password"
           name="password"
           placeholder="Senha (mínimo 6 caracteres)"
+          autoComplete="new-password"
           minLength={6}
           required
           className="h-[42px] rounded-[10px] border border-border bg-bg px-3 text-sm text-ink outline-none focus:border-ink-soft"
         />
-        <button
-          type="submit"
-          className="h-[42px] rounded-[10px] bg-gold text-sm font-bold text-ink"
-        >
-          Criar conta
-        </button>
+        <AuthSubmitButton pendingLabel="A criar conta…">Criar conta</AuthSubmitButton>
       </form>
 
       <div className="mt-4 text-center text-[13px]">

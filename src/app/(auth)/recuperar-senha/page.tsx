@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requestPasswordReset } from "../actions";
 import { AuthMessage } from "@/components/auth-message";
+import { AuthSubmitButton } from "@/components/auth-submit-button";
 
 export default async function RecuperarSenhaPage({
   searchParams,
@@ -25,15 +26,12 @@ export default async function RecuperarSenhaPage({
           type="email"
           name="email"
           placeholder="E-mail"
+          autoComplete="email"
+          inputMode="email"
           required
           className="h-[42px] rounded-[10px] border border-border bg-bg px-3 text-sm text-ink outline-none focus:border-ink-soft"
         />
-        <button
-          type="submit"
-          className="h-[42px] rounded-[10px] bg-gold text-sm font-bold text-ink"
-        >
-          Enviar link
-        </button>
+        <AuthSubmitButton pendingLabel="A enviar link…">Enviar link</AuthSubmitButton>
       </form>
 
       <div className="mt-4 text-center text-[13px]">

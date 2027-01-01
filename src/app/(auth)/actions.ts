@@ -23,15 +23,31 @@ function errorRedirect(path: string, message: string): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function logAuthError(action: string, error: { code?: string; status?: number }) {
+  console.error(`[auth] ${action} failed`, { code: error.code, status: error.status });
+}
+
 export async function signInWithPassword(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
+
+  if (!EMAIL_RE.test(email) || !password) {
+    errorRedirect("/login", "Escreve o teu e-mail completo e a senha.");
+  }
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
-    errorRedirect("/login", "E-mail ou senha incorretos.");
+    logAuthError("signIn", error);
+    errorRedirect(
+      "/login",
+      error.code === "email_not_confirmed"
+        ? "Confirma primeiro o e-mail que te enviámos."
+        : "E-mail ou senha incorretos. Se esqueceste a senha, toca em Esqueci minha senha.",
+    );
   }
 
   redirect("/dashboard");
@@ -39,6 +55,9 @@ export async function signInWithPassword(formData: FormData) {
 
 export async function signInWithMagicLink(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
+  if (!EMAIL_RE.test(email)) {
+    errorRedirect("/login", "Escreve o teu e-mail completo para receber o link.");
+  }
   const supabase = await createClient();
 
   const { error } = await supabase.auth.signInWithOtp({
@@ -47,7 +66,8 @@ export async function signInWithMagicLink(formData: FormData) {
   });
 
   if (error) {
-    errorRedirect("/login", "Não foi possível enviar o link. Tente novamente.");
+    logAuthError("magicLink", error);
+    errorRedirect("/login", "Não foi possível enviar o link. Espera um minuto e tenta outra vez.");
   }
 
   redirect(`/login?info=${encodeURIComponent("Enviamos um link de acesso para o seu e-mail.")}`);
@@ -57,6 +77,9 @@ export async function signUp(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
+  if (!EMAIL_RE.test(email)) {
+    errorRedirect("/cadastro", "Escreve o teu e-mail completo, sem espaços.");
+  }
   if (password.length < 6) {
     errorRedirect("/cadastro", "A senha precisa ter pelo menos 6 caracteres.");
   }
@@ -69,7 +92,22 @@ export async function signUp(formData: FormData) {
   });
 
   if (error) {
-    errorRedirect("/cadastro", "Não foi possível criar sua conta. Tente novamente.");
+    logAuthError("signUp", error);
+    errorRedirect(
+      "/cadastro",
+      error.code === "weak_password"
+        ? "Senha fraca. Usa pelo menos 6 caracteres, com letras e números."
+        : error.code === "over_email_send_rate_limit" || error.status === 429
+          ? "Muitas tentativas seguidas. Espera uns minutos e tenta outra vez."
+          : "Não foi possível criar a conta agora. Tenta outra vez daqui a um minuto.",
+    );
+  }
+
+  // Supabase devolve sucesso sem sessão e sem identities quando o e-mail já existe.
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    redirect(
+      `/login?info=${encodeURIComponent("Já tens conta com este e-mail. Entra ou toca em Esqueci minha senha.")}`,
+    );
   }
 
   if (data.session && data.user) {
@@ -84,6 +122,9 @@ export async function signUp(formData: FormData) {
 
 export async function requestPasswordReset(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
+  if (!EMAIL_RE.test(email)) {
+    errorRedirect("/recuperar-senha", "Escreve o teu e-mail completo, sem espaços.");
+  }
   const supabase = await createClient();
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -91,7 +132,8 @@ export async function requestPasswordReset(formData: FormData) {
   });
 
   if (error) {
-    errorRedirect("/recuperar-senha", "Não foi possível enviar o e-mail de recuperação.");
+    logAuthError("passwordReset", error);
+    errorRedirect("/recuperar-senha", "Não foi possível enviar agora. Espera uns minutos e tenta outra vez.");
   }
 
   redirect(
